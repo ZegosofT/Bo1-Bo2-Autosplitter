@@ -57,9 +57,6 @@ startup
     // The component is removed once X goes above this value
     vars.MAX_X = 20;
 
-    // Number of spaces added to the left of the text
-    vars.SPAWN_PAD = 0;
-
     // true = the component is placed at the very bottom of the layout (after the last
     // component), false = at the very top. Applies every time it is (re)created.
     vars.PLACE_AT_BOTTOM = true;
@@ -81,6 +78,18 @@ startup
     for (int i = 1; i <= 30; i++)
         ((HashSet<string>)vars.known).Add(i.ToString() + " (?)");
 
+    // True if a text component was created by this script.
+    // Current layout: blank Text1, value in Text2. Older versions: value in Text1.
+    Func<object, bool> isOurs = x => {
+        var comp = x.GetType().GetProperty("Component").GetValue(x, null);
+        if (comp == null || comp.GetType().Name != "TextComponent") return false;
+        var s = comp.GetType().GetProperty("Settings").GetValue(comp, null);
+        var t1 = ((s.GetType().GetProperty("Text1").GetValue(s, null) as string) ?? "").Trim();
+        var t2 = ((s.GetType().GetProperty("Text2").GetValue(s, null) as string) ?? "").Trim();
+        var known = (HashSet<string>)vars.known;
+        return known.Contains(t1) || (t1 == "" && known.Contains(t2));
+    };
+
     // ---- Removes the component ----
     vars.RemoveSpawn = (Action)(() =>
     {
@@ -94,14 +103,7 @@ startup
         // 2) safety net: remove any text component showing one of our values
         try
         {
-            var known = (HashSet<string>)vars.known;
-            var stale = timer.Layout.LayoutComponents.Where(x => {
-                var comp = x.GetType().GetProperty("Component").GetValue(x, null);
-                if (comp == null || comp.GetType().Name != "TextComponent") return false;
-                var s = comp.GetType().GetProperty("Settings").GetValue(comp, null);
-                var t1 = s.GetType().GetProperty("Text1").GetValue(s, null) as string;
-                return t1 != null && known.Contains(t1.Trim());
-            }).ToList();
+            var stale = timer.Layout.LayoutComponents.Where(x => isOurs(x)).ToList();
             foreach (var lc in stale)
                 timer.Layout.LayoutComponents.Remove(lc);
         }
@@ -132,13 +134,14 @@ startup
         return vars.spawnSettings;
     });
 
-    // ---- Displays a text (value only, left-aligned) ----
+    // ---- Displays a text (value only, right-aligned) ----
     vars.SetSpawn = (Action<string>)(val =>
     {
         object s = vars.EnsureSpawn();
-        s.GetType().GetProperty("Text1").SetValue(s, new string(' ', (int)vars.SPAWN_PAD) + val, null);
-        // Text2 must not be empty, otherwise LiveSplit centers Text1
-        s.GetType().GetProperty("Text2").SetValue(s, " ", null);
+        // LiveSplit draws Text1 on the left and Text2 on the right.
+        // Text1 must not be empty, otherwise LiveSplit centers the text
+        s.GetType().GetProperty("Text1").SetValue(s, " ", null);
+        s.GetType().GetProperty("Text2").SetValue(s, val, null);
         try
         {
             // Also disable "Center Text" if this LiveSplit version has the option
@@ -169,13 +172,7 @@ startup
         var known = (HashSet<string>)vars.known;
         known.Add("last spawn");
 
-        var stale = timer.Layout.LayoutComponents.Where(x => {
-            var comp = x.GetType().GetProperty("Component").GetValue(x, null);
-            if (comp == null || comp.GetType().Name != "TextComponent") return false;
-            var s = comp.GetType().GetProperty("Settings").GetValue(comp, null);
-            var t1 = s.GetType().GetProperty("Text1").GetValue(s, null) as string;
-            return t1 != null && known.Contains(t1.Trim());
-        }).ToList();
+        var stale = timer.Layout.LayoutComponents.Where(x => isOurs(x)).ToList();
         foreach (var lc in stale)
             timer.Layout.LayoutComponents.Remove(lc);
     }
